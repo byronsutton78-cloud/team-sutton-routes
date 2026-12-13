@@ -145,7 +145,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 27 Nov 21:50</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 13 Dec 08:00</p>
 </main>
 </div>
 
@@ -291,6 +291,15 @@ $('#blkList').onclick=e=>{const s=e.target.closest('[data-bs]'),d=e.target.close
   if(c){if(!c.dataset.arm){c.dataset.arm=1;c.textContent='Tap again to clear all';return}st.blocks=[];LS.set('blocks',st.blocks);drawBlocks()}};
 /* ---------- change a section of a route ---------- */
 let ed=null;const editLayer=L.layerGroup().addTo(map);
+function snapToRoute(coords,ll){const [mLat,mLng]=mPer(ll[0]),P=c=>[(c[0]-ll[1])*mLng,(c[1]-ll[0])*mLat];let best={d:Infinity};
+  for(let i=0;i<coords.length-1;i++){const a=P(coords[i]),b=P(coords[i+1]),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;let t=L2?-(a[0]*dx+a[1]*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+    const d=Math.hypot(a[0]+t*dx,a[1]+t*dy);if(d<best.d)best={d,i,t}}return best}
+// returns the index of a route point at the tap, inserting one mid-segment when the tap falls between points
+function pointAt(ll){const c=ed.r.coords,s=snapToRoute(c,ll);if(!(s.d<=40))return[-1,s.d];
+  if(s.t<0.02)return[s.i,s.d];if(s.t>0.98)return[s.i+1,s.d];
+  const a=c[s.i],b=c[s.i+1],e=a[2]!=null&&b[2]!=null?a[2]+(b[2]-a[2])*s.t:(a[2]??b[2]??null);
+  const np=[+(a[0]+(b[0]-a[0])*s.t).toFixed(6),+(a[1]+(b[1]-a[1])*s.t).toFixed(6),e];
+  ed.r=Object.assign({},ed.r,{coords:c.slice(0,s.i+1).concat([np],c.slice(s.i+1))});if(ed.i1!=null&&ed.i1>s.i)ed.i1++;return[s.i+1,s.d]}
 function nearestIdx(coords,ll){let bi=0,bd=Infinity;coords.forEach((c,i)=>{const d=map.distance([c[1],c[0]],ll);if(d<bd){bd=d;bi=i}});return[bi,bd]}
 function routeStats(coords){let d=0,up=0,last=null;for(let i=1;i<coords.length;i++)d+=map.distance([coords[i-1][1],coords[i-1][0]],[coords[i][1],coords[i][0]]);
   for(const c of coords){if(c[2]==null)continue;if(last!=null){const x=c[2]-last;if(Math.abs(x)>=2){if(x>0)up+=x;last=c[2]}}else last=c[2]}return{dist:d,asc:Math.round(up)}}
@@ -301,9 +310,9 @@ function drawEdit(){editLayer.clearLayers();if(!ed)return;const c=ed.r.coords;
   ed.via.forEach(p=>L.circleMarker(p,{radius:6,color:'#fff',weight:2,fillColor:'#19b37a',fillOpacity:1}).addTo(editLayer));
   if(ed.seg)L.polyline(ed.seg.map(x=>[x[1],x[0]]),{color:'#19b37a',weight:7,opacity:.95}).addTo(editLayer)}
 function startEdit(){const r=st.routes[st.sel];if(!r)return;if(!st.key){dlg.showModal();return}
-  ed={r,i1:null,i2:null,via:[],seg:null};setMode('edit1');ed={r,i1:null,i2:null,via:[],seg:null};drawEdit();setTimeout(()=>map.fitBounds(lines[st.sel].getBounds(),{padding:[30,30]}),150)}
+  ed={r,orig:r,i1:null,i2:null,via:[],seg:null};setMode('edit1');ed={r,orig:r,i1:null,i2:null,via:[],seg:null};drawEdit();setTimeout(()=>map.fitBounds(lines[st.sel].getBounds(),{padding:[30,30]}),150)}
 function editTap(ll){if(!ed)return;
-  if(mode==='edit1'||mode==='edit2'){const [i,d]=nearestIdx(ed.r.coords,ll);if(d>60){toast('Tap closer to the route line');return}
+  if(mode==='edit1'||mode==='edit2'){const [i,d]=pointAt(ll);if(i<0){toast(`That is ${Math.round(d)} m from the route. Tap on the orange line.`);return}
     if(mode==='edit1'){ed.i1=i;drawEdit();setMode2('edit2')}else{if(Math.abs(i-ed.i1)<2){toast('Pick an end point further along the route');return}ed.i2=i;drawEdit();setMode2('editvia')}return}
   if(mode==='editprev')return;
   if(mode==='editvia'){ed.via.push([+(+ll[0]).toFixed(6),+(+ll[1]).toFixed(6)]);drawEdit();$('#fshint').textContent=`${ed.via.length} new point${ed.via.length>1?'s':''}. Add more, or tap ✓ Reroute section.`}}
@@ -316,7 +325,7 @@ function despur(c){const o=[];for(const p of c){let k=-1;for(let j=o.length-2;j>
   if(k>=0)o.length=k+1;else o.push(p)}return o}
 async function editApply(){if(!ed||ed.i2==null)return;
   if(mode==='editprev'){const c=ed.r.coords,a=Math.min(ed.i1,ed.i2),b=Math.max(ed.i1,ed.i2);const nc=c.slice(0,a).concat(ed.seg,c.slice(b+1));
-    const s2=routeStats(nc);st.routes[st.sel]=Object.assign({},ed.r,{coords:nc,dist:s2.dist,asc:s2.asc,prev:ed.r,along:alongBlocked(nc)});
+    const s2=routeStats(nc);st.routes[st.sel]=Object.assign({},ed.r,{coords:nc,dist:s2.dist,asc:s2.asc,prev:ed.orig||ed.r,along:alongBlocked(nc)});
     setMode('start');setFs(false);draw();toast(`Change kept. Route is now ${(s2.dist/1000).toFixed(2)} km`);
     setTimeout(()=>$('#opts').scrollIntoView({behavior:'smooth',block:'start'}),300);return}
   if(busy)return;busy=true;$('#fshint').textContent='Working out the new section…';
