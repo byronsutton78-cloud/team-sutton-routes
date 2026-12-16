@@ -103,6 +103,11 @@ a{color:#7fb2ff}
   <label class="t" for="km" id="kmLbl">Distance (km)</label>
   <input id="km" type="number" inputmode="decimal" min="1" max="60" step="0.1">
 
+  <div id="secBox">
+    <label class="t" for="secs">Pace sections (optional)</label>
+    <input id="secs" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. 2 easy, 1.5 @6:00, 1.5 @5:45">
+    <div class="k" id="secSum" style="margin-top:6px">Each section is km, then its pace. The map marks where each pace starts.</div>
+  </div>
   <div id="hillBox" hidden>
     <div class="row" style="margin-top:4px">
       <div style="flex:1"><label class="t" for="h_w">Warm-up (km)</label><input id="h_w" type="number" inputmode="decimal" min="0.2" max="10" step="0.1"></div>
@@ -165,7 +170,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 15:45</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 16:30</p>
 </main>
 </div>
 
@@ -233,10 +238,27 @@ const repsDist=reps=>reps.reduce((a,r)=>a+r.n*r.sec*UP_SPEED*2,0);
 function hillSum(){const reps=parseReps($('#h_r').value),w=+$('#h_w').value||0,c=+$('#h_c').value||0,rd=repsDist(reps);
   $('#hillSum').textContent=reps.length?`Reps up and back down ≈ ${(rd/1000).toFixed(1)} km. Planned total ≈ ${(w+c+rd/1000).toFixed(1)} km. The planner finds a hill just past your warm-up, then the flattest way home.`:'Type the reps like 6x60, 5x30 (count x seconds).'}
 function setKind(k){st.kind=k;LS.set('kind',k);$('#kind').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===k));
-  const h=k==='hill';$('#hillBox').hidden=!h;$('#hills').hidden=$('#hillsLbl').hidden=h;$('#kmLbl').textContent=h?'Planned total (km)':'Distance (km)';
+  const h=k==='hill';$('#hillBox').hidden=!h;$('#secBox').hidden=h;$('#hills').hidden=$('#hillsLbl').hidden=h;$('#kmLbl').textContent=h?'Planned total (km)':'Distance (km)';
   $('#b_go').textContent=st.routes.length?'Shuffle: 3 new routes':(h?'Find 3 hill routes':'Find 3 routes');hillSum()}
 $('#kind').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.v!==st.kind){setKind(b.dataset.v);st.routes=[];if(typeof draw==='function')draw();$('#b_go').textContent=st.kind==='hill'?'Find 3 hill routes':'Find 3 routes'}};
 ['h_w','h_c','h_r'].forEach(id=>$('#'+id).addEventListener('input',e=>{LS.set(id,id==='h_r'?e.target.value:+e.target.value);hillSum()}));
+/* ---------- pace sections for progressive runs ---------- */
+const secKey='secs_'+(pName||'').toLowerCase().replace(/\W+/g,'_');
+function parseSecs(t){return String(t||'').split(/[,;\n]+/).map(x=>x.trim()).map(x=>{const m=x.match(/^(\d+(?:[.,]\d+)?)\s*(?:km|k)?\s*(?:at|@)?\s*(.*)$/i);
+  return m?{km:+m[1].replace(',','.'),label:(m[2]||'').replace(/^@\s*/,'').trim()}:null}).filter(x=>x&&x.km>0)}
+function secSum(){const s=parseSecs($('#secs').value);if(!s.length){$('#secSum').textContent='Each section is km, then its pace. The map marks where each pace starts.';return}
+  const tot=s.reduce((a,x)=>a+x.km,0),km=parseFloat($('#km').value)||0;
+  $('#secSum').textContent=`${s.length} sections, ${+tot.toFixed(2)} km.`+(Math.abs(tot-km)>0.05?` That's not the ${km} km in Distance: tap here to match.`:' The map marks where each pace starts.');
+  $('#secSum').dataset.tot=Math.abs(tot-km)>0.05?tot:''}
+$('#secSum').onclick=()=>{const t=$('#secSum').dataset.tot;if(t){$('#km').value=+(+t).toFixed(2);secSum()}};
+$('#secs').value=P.get('secs')||LS.get(secKey,'');
+$('#secs').addEventListener('input',e=>{LS.set(secKey,e.target.value);secSum();if(st.routes.length&&typeof draw==='function')draw()});
+$('#km').addEventListener('input',secSum);secSum();
+// where each pace change falls along a route (counting the walk from your door)
+function secMarks(r){const s=parseSecs($('#secs').value);if(s.length<2||r.hill)return[];const c=r.coords,out=[];let d=(r.door||0)/2,i=1,acc=0;
+  for(let k=0;k<s.length-1;k++){acc+=s[k].km*1000;while(i<c.length&&d+dist2(c[i-1],c[i])<acc){d+=dist2(c[i-1],c[i]);i++}
+    if(i>=c.length)break;const t=(acc-d)/Math.max(1e-6,dist2(c[i-1],c[i])),a=c[i-1],b=c[i];
+    out.push({p:[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],at:acc,label:s[k+1].label||('Section '+(k+2))})}return out}
 setKind(st.kind);
 $('#quiet').checked=st.quiet;$('#green').checked=st.green;
 $('#quiet').onchange=e=>{st.quiet=e.target.checked;LS.set('quiet',st.quiet)};
@@ -745,6 +767,7 @@ function draw(){
   if(rs&&rs.hill){L.polyline(rs.hill.coords.map(c=>[c[1],c[0]]),{color:'#ffd23f',weight:11,opacity:.95,lineCap:'round'}).addTo(hillLayer);
     dot(rs.hill.coords[0],'#19b37a','Hill start');dot(rs.hill.coords[rs.hill.coords.length-1],'#ffd23f','Top');
     if(rs.wuEnd)dot(rs.wuEnd,'#8a63d2',`${$('#h_w').value} km`)}
+  if(rs&&!rs.hill)secMarks(rs).forEach((m,k)=>dot(m.p,['#ffd23f','#2f80ff','#19b37a','#e04a4a','#8a63d2'][k%5],`${+(m.at/1000).toFixed(2)} km · ${esc(m.label)}`));
   $('#opts').innerHTML=st.routes.map((r,i)=>{const sel=i===st.sel;const h=r.hill;
     const tags=h?`<span class="tag" style="margin-left:0">Warm-up ${(r.warm.dist/1000).toFixed(1)} km</span><span class="tag">⛰ Hill ${Math.round(h.len)} m · ${(h.g*100).toFixed(0)}% · ↑ ${Math.round(h.rise)} m</span><span class="tag">Home ${(r.cool.dist/1000).toFixed(1)} km · ↑ ${r.cool.asc} m</span>`
       :(r.custom?'':`<span class="tag${(r.main||0)>0.15?' warn':''}">Main roads ${Math.round((r.main||0)*100)}%</span><span class="tag${st.surface==='paved'&&r.unpaved>0.05?' warn':''}">Unpaved ${Math.round((r.unpaved||0)*100)}%</span>`);
@@ -768,8 +791,9 @@ $('#opts').onclick=e=>{const o=e.target.closest('[data-i]');if(o){st.sel=+o.data
 /* ---------- GPX ---------- */
 const today=()=>new Date().toLocaleDateString('en-ZA',{day:'numeric',month:'short'});
 const rName=r=>`${pName?pName+' ':''}${(r.dist/1000).toFixed(1)} km ${r.hill?'hills':'loop'} ${today()}`.replace(/\s+/g,' ').trim();
-function gpx(r,name){const w=r.hill?[[r.hill.coords[0],'Hill start'],[r.hill.coords[r.hill.coords.length-1],'Hill top']].concat(r.wuEnd?[[r.wuEnd,'Warm-up done']]:[])
-    .map(([c,n])=>`<wpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"><name>${n}</name></wpt>\n`).join(''):'';
+function gpx(r,name){const w=(r.hill?[[r.hill.coords[0],'Hill start'],[r.hill.coords[r.hill.coords.length-1],'Hill top']].concat(r.wuEnd?[[r.wuEnd,'Warm-up done']]:[])
+    :secMarks(r).map(m=>[m.p,`${+(m.at/1000).toFixed(1)} km ${m.label}`]))
+    .map(([c,n])=>`<wpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"><name>${esc(n)}</name></wpt>\n`).join('');
   const pts=r.coords.map(c=>`<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}">${c[2]!=null?`<ele>${(+c[2]).toFixed(1)}</ele>`:''}</trkpt>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Team Sutton Routes" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${esc(name)}</name></metadata>\n${w}<trk><name>${esc(name)}</name><type>running</type><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`}
 async function sendGpx(r,share){const name=rName(r);const fn=name.replace(/[^\w\- ]+/g,'').replace(/\s+/g,'-')+'.gpx';
