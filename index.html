@@ -170,7 +170,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 17:00</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 17:45</p>
 </main>
 </div>
 
@@ -620,7 +620,39 @@ async function orsSafe(seed,len){
     if(e.status===400&&weightings()&&/weight|profile_param|green|quiet/i.test(e.message)){st.wmode=st.wmode==='int'?'obj':'none';LS.set('wmode',st.wmode);continue}throw e}}
   return orsRound(seed,len)}
 // the service treats length as a rough target, so re-ask up to twice with a scaled length
+/* ---------- loops built from turning points ----------
+   The route service's own "round trip" treats the length as a rough guess and often doubles back on itself.
+   Instead: put 3 or 4 turning points on a circle that passes through the start, route through them,
+   measure, then grow or shrink the circle until the distance fits. */
+function rng(seed){let x=seed%2147483647;if(x<=0)x+=2147483646;return()=>(x=x*16807%2147483647)/2147483647}
+// remove dead-end detours (go up a street to a turning point and straight back), but keep the loop itself
+function spurCut(c,maxLen){const o=[],cum=[];for(const p of c){if(o.length){let back=0,cut=-1;const last=o.length-1,step=dist2(o[last],p);
+      for(let j=last;j>=0;j--){back=cum[last]-cum[j]+step;if(back>maxLen)break;if(back>30&&dist2(o[j],p)<10){cut=j;break}}
+      if(cut>=0){o.length=cut+1;cum.length=cut+1;continue}cum.push(cum[last]+step)}else cum.push(0);o.push(p)}return o}
+// share of the route that runs over a part already run (doubling back), ignoring the first and last 400 m from your door
+function overlapFrac(c){const pts=[];let d=0,lastP=null;for(let i=0;i<c.length;i++){if(i)d+=dist2(c[i-1],c[i]);if(!lastP||d-lastP.d>=20){lastP={p:c[i],d};pts.push(lastP)}}
+  const tot=d,[mLat,mLng]=mPer(c[0][1]),key=(p)=>Math.round(p[0]*mLng/25)+':'+Math.round(p[1]*mLat/25),g=new Map();
+  pts.forEach((q,i)=>{const k=key(q.p);if(!g.has(k))g.set(k,[]);g.get(k).push(i)});let n=0,m=0;
+  for(const q of pts){if(q.d<400||q.d>tot-400)continue;m++;const [a,b]=key(q.p).split(':').map(Number);let hit=false;
+    for(let x=-1;x<=1&&!hit;x++)for(let y=-1;y<=1&&!hit;y++){for(const i of g.get((a+x)+':'+(b+y))||[]){const o=pts[i];if(Math.abs(o.d-q.d)>250&&dist2(o.p,q.p)<20){hit=true;break}}}
+    if(hit)n++}return m?n/m:0}
+async function buildLoop(seed,len){const R=rng(seed),[la,ln]=st.start,[mLat,mLng]=mPer(la),S=[ln,la],n=R()<0.5?3:4,th=R()*2*Math.PI,
+    jit=[...Array(n)].map(()=>0.8+R()*0.4),wob=[...Array(n)].map(()=>(R()-0.5)*0.5);
+  const pts=r=>{const cx=r*Math.sin(th),cy=r*Math.cos(th),o=[];for(let k=1;k<=n;k++){const a=th+Math.PI+(k+wob[k-1]*0.5)*2*Math.PI/(n+1),rr=r*jit[k-1];
+      o.push([ln+(cx+rr*Math.sin(a))/mLng,la+(cy+rr*Math.cos(a))/mLat])}return o};
+  let r=len/(2*Math.PI*1.2),best=null;
+  for(let it=0;it<4;it++){let j;
+    try{j=await orsDir([S,...pts(r),S],{extra_info:['surface','waytype'],radiuses:[350].concat(pts(r).map(()=>800),[350])})}
+    catch(e){if(e.status===429||e.status===401||e.status===403||!best&&it>1)throw e;r*=0.9;continue}
+    const f=j.features&&j.features[0];if(!f)break;const pr=f.properties||{},ex=pr.extras||{};
+    const c=withPin(spurCut(f.geometry.coordinates,600)),s2=routeStats(c);
+    const cand={seed,coords:c,dist:s2.dist,asc:s2.asc,unpaved:share(ex.surface,{2:1,8:1,9:1,10:1,11:1,12:1,13:1,15:1,16:1,17:1,18:1}),main:share(ex.waytype,{1:1,2:.5}),ovl:overlapFrac(c)};
+    if(!best||Math.abs(cand.dist-len)<Math.abs(best.dist-len))best=cand;
+    if(Math.abs(best.dist-len)<=len*0.03)break;
+    r*=Math.max(0.5,Math.min(2,len/cand.dist))}
+  if(!best)throw new Error('No loop found from here');return best}
 async function getRoute(seed,target){
+  try{return await buildLoop(seed,target)}catch(e){if(e.status===429||e.status===401||e.status===403)throw e}
   let len=target,last=await orsSafe(seed,len),best=last;
   for(let i=0;i<2;i++){const ratio=best.dist/target;if(!best.dist||(ratio>0.96&&ratio<1.04))break;
     len=len*target/last.dist;try{last=await orsSafe(seed,len);if(Math.abs(last.dist-target)<Math.abs(best.dist-target))best=last}catch(e){break}}
@@ -727,13 +759,14 @@ $('#b_go').onclick=async()=>{
   if(!ok.length){$('#err').innerHTML=`<div class="err">${esc(friendlyErr(res[0].reason||{}))}</div>`;return}
   if(door2)ok.forEach(r=>{r.dist+=door2;r.door=door2});
   // only show loops close to your distance when there are enough of them
-  {const near=ok.filter(r=>Math.abs(r.dist-target)<=target*0.08);if(near.length>=2)ok=near}
+  {const near=ok.filter(r=>Math.abs(r.dist-target)<=target*0.06);if(near.length>=2)ok=near;else{const n2=ok.filter(r=>Math.abs(r.dist-target)<=target*0.15);if(n2.length)ok=n2}}
   const hist=LS.get('hist',[]).slice(0,3);const sets=hist.map(h=>cellsOf(h.coords||[]));
   ok.forEach(r=>{r.sim=sets.length?Math.max(...sets.map(s=>overlap(r.coords,s))):0});
   // drop near-duplicates of each other
   const uniq=[];for(const r of ok){const cs=cellsOf(r.coords);if(!uniq.some(u=>overlap(u.coords,cs)>0.8))uniq.push(r)}ok=uniq;
   const per=r=>r.asc/Math.max(1,r.dist/1000);
-  const score=r=>{let s=Math.abs(r.dist-target)/target*4;          // 10% off target = 0.4
+  {const clean=ok.filter(r=>(r.ovl||0)<0.12);if(clean.length>=2)ok=clean}
+  const score=r=>{let s=Math.abs(r.dist-target)/target*8+(r.ovl||0)*5; // 5% off = 0.4; doubling back is penalised
     if(st.quiet)s+=r.main*3;                                           // 20% on main roads = 0.6
     if(st.surface==='paved')s+=r.unpaved*5;else if(st.surface==='trail')s+=(1-r.unpaved)*1.5;
     if(st.hills==='flat')s+=per(r)/30;else if(st.hills==='hilly')s-=per(r)/30;
