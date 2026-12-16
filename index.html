@@ -10,6 +10,7 @@
 <style>
 :root{--bg:#101418;--card:#181e24;--soft:#20272e;--line:#2b343d;--ink:#eef2f5;--mute:#93a1ad;--acc:#ff5a36;--ok:#19b37a}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 header{display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
 header h1{font-size:18px;margin:0;letter-spacing:.2px}
@@ -93,14 +94,30 @@ a{color:#7fb2ff}
 <main>
   <div class="plan" id="plan" hidden></div>
 
-  <label class="t" for="km">Distance (km)</label>
-  <input id="km" type="number" inputmode="decimal" min="1" max="60" step="0.5">
+  <label class="t">Run type</label>
+  <div class="seg" id="kind">
+    <button type="button" data-v="loop">⟲ Loop</button>
+    <button type="button" data-v="hill">⛰ Hill reps</button>
+  </div>
 
-  <label class="t">Start</label>
+  <label class="t" for="km" id="kmLbl">Distance (km)</label>
+  <input id="km" type="number" inputmode="decimal" min="1" max="60" step="0.1">
+
+  <div id="hillBox" hidden>
+    <div class="row" style="margin-top:4px">
+      <div style="flex:1"><label class="t" for="h_w">Warm-up (km)</label><input id="h_w" type="number" inputmode="decimal" min="0.2" max="10" step="0.1"></div>
+      <div style="flex:1"><label class="t" for="h_c">Cool-down (km)</label><input id="h_c" type="number" inputmode="decimal" min="0.2" max="10" step="0.1"></div>
+    </div>
+    <label class="t" for="h_r">Reps (count × seconds uphill)</label>
+    <input id="h_r" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. 6x60, 5x30">
+    <div class="k" id="hillSum" style="margin-top:6px"></div>
+  </div>
+
+  <label class="t">Start &amp; finish</label>
   <div class="row">
     <button type="button" id="b_loc" style="flex:1">📍 Use my location</button>
   </div>
-  <div class="k" id="startTxt" style="margin-top:6px">Or tap the map to set the start. Drag the pin to adjust.</div>
+  <div class="k" id="startTxt" style="margin-top:6px">Finding you… You can also tap the map to set the start.</div>
 
   <label class="t">Surface</label>
   <div class="seg" id="surface">
@@ -109,7 +126,7 @@ a{color:#7fb2ff}
     <button type="button" data-v="trail">Trail</button>
   </div>
 
-  <label class="t">Hills</label>
+  <label class="t" id="hillsLbl">Hills</label>
   <div class="seg" id="hills">
     <button type="button" data-v="flat">Flatter</button>
     <button type="button" data-v="any">Any</button>
@@ -119,8 +136,8 @@ a{color:#7fb2ff}
   <label class="sw"><span>Avoid main roads<br><span class="k">Picks routes that stay on side streets and paths</span></span><input type="checkbox" id="quiet"></label>
   <label class="sw"><span>Prefer green areas<br><span class="k">Parks, reserves and greenbelts where possible</span></span><input type="checkbox" id="green"></label>
 
-  <label class="t">Roads &amp; places to avoid</label>
-  <div class="seg" id="blk">
+  <details class="sw" style="display:block;margin-top:12px" id="avd"><summary style="cursor:pointer;min-height:36px;display:flex;align-items:center" id="avdSum">Roads &amp; places to avoid</summary>
+  <div class="seg" id="blk" style="margin-top:6px">
     <button type="button" data-m="spot">🚫 Block a spot</button>
     <button type="button" data-m="road">🚧 Draw a road</button>
   </div>
@@ -134,6 +151,8 @@ a{color:#7fb2ff}
   <div id="blkList"></div>
   <div class="k" id="blkSync" style="margin-top:6px" hidden>Saved on this phone or computer and used every time. <button type="button" id="b_sync" style="min-height:36px;margin-left:4px">🔗 Copy to my other devices</button></div>
   <label class="sw"><span>Avoid schools, parks &amp; estates<br><span class="k">Keeps routes out of school grounds, parks, golf courses and gated estates</span></span><input type="checkbox" id="areas"></label>
+  <div class="k" id="areaTxt" style="margin-top:6px"></div>
+  </details>
 
   <div style="margin-top:14px"><button type="button" class="pri" id="b_go">Find 3 routes</button></div>
   <div class="acts" style="margin-top:8px"><button type="button" id="b_draw">✏️ Draw my own route</button><button type="button" id="b_open">📂 Open a GPX route</button></div>
@@ -145,7 +164,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 13 Dec 08:00</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 15:00</p>
 </main>
 </div>
 
@@ -193,7 +212,12 @@ const st={
 const pType=(P.get('type')||'').toLowerCase(),pName=P.get('name')||'';
 if(/hill/.test(pType))st.hills='hilly';else if(/flat|easy|recovery/.test(pType))st.hills='flat';
 if(/trail/.test(pType))st.surface='trail';
+// hill rep sessions get the hill workout planner, everything else a loop
+st.kind=/hill.*rep|rep.*hill|hill ?sprint|drop ?set ?hill/i.test(pType+' '+pName)?'hill':(P.get('km')||pName?'loop':LS.get('kind','loop'));
 $('#km').value=parseFloat(P.get('km'))||LS.get('km',5);
+$('#h_w').value=parseFloat(P.get('wu'))||LS.get('h_w',1.8);
+$('#h_c').value=parseFloat(P.get('cd'))||LS.get('h_c',1.8);
+$('#h_r').value=P.get('reps')||LS.get('h_r','6x60, 5x30');
 if(P.get('km')||pName){const p=$('#plan');p.hidden=false;
   p.innerHTML=`<div class="k">Today's planned run</div><b>${esc(pName||'Run')}</b> · ${esc(P.get('km')||'')} km${pType?' · '+esc(pType):''}`}
 
@@ -201,6 +225,18 @@ if(P.get('km')||pName){const p=$('#plan');p.hidden=false;
 function seg(id,key){const el=$('#'+id);const draw=()=>el.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===st[key]));
   el.onclick=e=>{const b=e.target.closest('button');if(!b)return;st[key]=b.dataset.v;if(key!=='hills')LS.set(key,st[key]);draw()};draw()}
 seg('surface','surface');seg('hills','hills');
+/* ---------- run type ---------- */
+const UP_SPEED=3.2; // metres per second on a hard uphill effort (about 5:10/km)
+function parseReps(t){const o=[];String(t||'').replace(/(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(min|mins|minutes|s|sec|secs|seconds)?/gi,(_,n,s,u)=>{o.push({n:+n,sec:+s*(u&&/^min/i.test(u)?60:1)});return''});return o}
+const repsDist=reps=>reps.reduce((a,r)=>a+r.n*r.sec*UP_SPEED*2,0);
+function hillSum(){const reps=parseReps($('#h_r').value),w=+$('#h_w').value||0,c=+$('#h_c').value||0,rd=repsDist(reps);
+  $('#hillSum').textContent=reps.length?`Reps up and back down ≈ ${(rd/1000).toFixed(1)} km. Planned total ≈ ${(w+c+rd/1000).toFixed(1)} km. The planner finds a hill just past your warm-up, then the flattest way home.`:'Type the reps like 6x60, 5x30 (count x seconds).'}
+function setKind(k){st.kind=k;LS.set('kind',k);$('#kind').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===k));
+  const h=k==='hill';$('#hillBox').hidden=!h;$('#hills').hidden=$('#hillsLbl').hidden=h;$('#kmLbl').textContent=h?'Planned total (km)':'Distance (km)';
+  $('#b_go').textContent=st.routes.length?'Shuffle: 3 new routes':(h?'Find 3 hill routes':'Find 3 routes');hillSum()}
+$('#kind').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.v!==st.kind){setKind(b.dataset.v);st.routes=[];if(typeof draw==='function')draw();$('#b_go').textContent=st.kind==='hill'?'Find 3 hill routes':'Find 3 routes'}};
+['h_w','h_c','h_r'].forEach(id=>$('#'+id).addEventListener('input',e=>{LS.set(id,id==='h_r'?e.target.value:+e.target.value);hillSum()}));
+setKind(st.kind);
 $('#quiet').checked=st.quiet;$('#green').checked=st.green;
 $('#quiet').onchange=e=>{st.quiet=e.target.checked;LS.set('quiet',st.quiet)};
 $('#green').onchange=e=>{st.green=e.target.checked;LS.set('green',st.green)};
@@ -218,7 +254,7 @@ let pin=null,lines=[];
 function setStart(ll,fly){st.start=[+ll[0].toFixed(6),+ll[1].toFixed(6)];LS.set('start',st.start);
   if(!pin){pin=L.marker(st.start,{draggable:true,title:'Start'}).addTo(map);pin.on('dragend',()=>{const p=pin.getLatLng();setStart([p.lat,p.lng])})}
   else pin.setLatLng(st.start);
-  $('#startTxt').textContent=`Start set (${st.start[0].toFixed(4)}, ${st.start[1].toFixed(4)}). Drag the pin or tap the map to move it.`;
+  $('#startTxt').textContent=`Start and finish set at the pin. Tap 📍 to go back to where you are.`;
   if(fly)map.setView(st.start,15)}
 if(st.start)setStart(st.start);
 let mode='start',draft={pts:[],segs:[],dist:[],asc:[]};const blkLayer=L.layerGroup().addTo(map),draftLayer=L.layerGroup().addTo(map),areaLayer=L.layerGroup().addTo(map);
@@ -284,7 +320,9 @@ function drawBlocks(){blkLayer.clearLayers();
     else[b.line,b.line2].filter(Boolean).forEach(l=>L.polyline(l,{color:'#e04a4a',weight:9,opacity:.5,lineCap:'round'}).addTo(blkLayer))});
   $('#blkList').innerHTML=st.blocks.length?st.blocks.map((b,i)=>`<div class="blk"><span>${b.type==='spot'?'🚫 Spot '+(i+1):'🚧 '+esc(b.name||'Road '+(i+1))}</span><span class="row"><button type="button" data-bs="${i}">Show</button><button type="button" data-bd="${i}" aria-label="Remove">✕</button></span></div>`).join('')+
     (st.blocks.length>1?'<div style="margin-top:6px"><button type="button" data-bc="1">Clear all</button></div>':''):'';
-  $('#blkSync').hidden=!st.blocks.length}
+  $('#blkSync').hidden=!st.blocks.length;
+  $('#avdSum').textContent=`🚧 Roads & places to avoid${st.blocks.length?` (${st.blocks.length} saved)`:''}`}
+try{localStorage.removeItem('tsr_areaCache')}catch(e){}
 $('#blkList').onclick=e=>{const s=e.target.closest('[data-bs]'),d=e.target.closest('[data-bd]'),c=e.target.closest('[data-bc]');
   if(s){const b=st.blocks[+s.dataset.bs];setFs(true);setTimeout(()=>b.type==='spot'?map.setView(b.pts[0],17):map.fitBounds(L.latLngBounds(b.line),{padding:[40,40]}),120)}
   if(d){st.blocks.splice(+d.dataset.bd,1);LS.set('blocks',st.blocks);drawBlocks()}
@@ -325,8 +363,9 @@ function despur(c){const o=[];for(const p of c){let k=-1;for(let j=o.length-2;j>
   if(k>=0)o.length=k+1;else o.push(p)}return o}
 async function editApply(){if(!ed||ed.i2==null)return;
   if(mode==='editprev'){const c=ed.r.coords,a=Math.min(ed.i1,ed.i2),b=Math.max(ed.i1,ed.i2);const nc=c.slice(0,a).concat(ed.seg,c.slice(b+1));
-    const s2=routeStats(nc);st.routes[st.sel]=Object.assign({},ed.r,{coords:nc,dist:s2.dist,asc:s2.asc,prev:ed.orig||ed.r,along:alongBlocked(nc)});
-    setMode('start');setFs(false);draw();toast(`Change kept. Route is now ${(s2.dist/1000).toFixed(2)} km`);
+    const s2=routeStats(nc),hr=ed.r.hill,nd=hr?ed.r.dist+s2.dist-(ed.r.line||s2.dist):s2.dist;
+    st.routes[st.sel]=Object.assign({},ed.r,{coords:nc,dist:nd,line:s2.dist,asc:s2.asc,prev:ed.orig||ed.r,along:alongBlocked(nc)});
+    setMode('start');setFs(false);draw();toast(`Change kept. ${hr?'Session':'Route'} is now ${hr?'≈ ':''}${(nd/1000).toFixed(2)} km`);
     setTimeout(()=>$('#opts').scrollIntoView({behavior:'smooth',block:'start'}),300);return}
   if(busy)return;busy=true;$('#fshint').textContent='Working out the new section…';
   const c=ed.r.coords,a=Math.min(ed.i1,ed.i2),b=Math.max(ed.i1,ed.i2);
@@ -384,8 +423,14 @@ map.on('click',e=>{const ll=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];
   setStart(ll)});
 drawBlocks();
 // ---------- block by name, using OpenStreetMap data ----------
-async function overpass(q){for(const u of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
-    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});if(r.ok)return await r.json()}catch(e){}}
+// several public copies of the map data service: each is often busy, so try the next one, and give up on a slow one after 25 s
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+async function overpass(q){const order=LS.get('opFirst',0);
+  for(let n=0;n<OVERPASS.length*2;n++){const i=(order+n)%OVERPASS.length,u=OVERPASS[i];const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);
+    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ac.signal});clearTimeout(t);
+      if(r.ok){const j=await r.json();if(j&&Array.isArray(j.elements)&&!(j.remark&&/error|timed out|out of memory/i.test(j.remark))){LS.set('opFirst',i);return j}}}
+    catch(e){clearTimeout(t)}
+    if(n===OVERPASS.length-1)await new Promise(r=>setTimeout(r,2000))}
   throw new Error('The map data service did not answer. Try again in a minute.')}
 const nameRx=t=>'^'+String(t).trim().replace(/\b(road|rd|street|st|avenue|ave|drive|dr|crescent|cres|lane|ln|way|close|boulevard|blvd|weg|straat|laan|singel)\.?$/i,'').trim().replace(/[^A-Za-z0-9 ]/g,'.');
 async function corner(road,cross){const c0=map.getCenter(),[la,ln]=st.start||[c0.lat,c0.lng];const rr=nameRx(road),cr=nameRx(cross),A=`(around:8000,${la},${ln})`;
@@ -408,21 +453,45 @@ $('#bn_go').onclick=async()=>{const r=$('#bn_road').value.trim(),a=$('#bn_a').va
   catch(e){toast(e.message||'Could not block that road')}
   btn.disabled=false;btn.textContent='Block this stretch'};
 // ---------- schools, parks and estates to keep out of ----------
-$('#areas').checked=LS.get('areas',true);$('#areas').onchange=e=>LS.set('areas',e.target.checked);
+$('#areas').checked=LS.get('areas',true);$('#areas').onchange=e=>{LS.set('areas',e.target.checked);preloadAreas()};
 function inPoly(pt,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [xi,yi]=ring[i],[xj,yj]=ring[j];
   if((yi>pt[1])!==(yj>pt[1])&&pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi)c=!c}return c}
-async function avoidAreas(radius,trail){const [la,ln]=st.start,k=`${la.toFixed(3)},${ln.toFixed(3)},${radius},${trail?1:0}`;const c=LS.get('areaCache',null);
-  if(c&&c.k===k&&Date.now()-c.t<7*864e5)return c.polys;
-  const A=`(around:${radius},${la},${ln})`;
-  const j=await overpass(`[out:json][timeout:30];(way["amenity"~"^(school|kindergarten|college|university|hospital|prison)$"]${A};way["leisure"~"^(golf_course${trail?'':'|park'})$"]${A};way["landuse"~"^(military|cemetery)$"]${A};);out geom;node["barrier"~"gate"]${A};out;`);
-  const polys=[],me=[ln,la];
+// a saved list covers a circle; reuse it while the area you need sits inside that circle
+let areaJob=null;
+function cachedAreas(radius,trail,anyAge){const c=LS.get('areaCache2',null);if(!c||c.trail!==trail||!st.start)return null;
+  const off=map.distance(st.start,[c.la,c.ln]);if(off+radius>c.r)return null;if(!anyAge&&Date.now()-c.t>30*864e5)return null;
+  return c.polys.filter(nearStartOk)}
+async function avoidAreas(radius,trail){const hit=cachedAreas(radius,trail);if(hit)return hit;
+  if(areaJob&&areaJob.trail===trail&&areaJob.r>=radius){try{await areaJob.p}catch(e){}const h2=cachedAreas(radius,trail);if(h2)return h2}
+  const [la,ln]=st.start,R=radius+1500,[mLat,mLng]=mPer(la),dy=R/mLat,dx=R/mLng;
+  const p=(async()=>{const bb=`${(la-dy).toFixed(5)},${(ln-dx).toFixed(5)},${(la+dy).toFixed(5)},${(ln+dx).toFixed(5)}`;
+    const j=await overpass(`[out:json][timeout:40][bbox:${bb}];(way["amenity"~"^(school|kindergarten|college|university|hospital|prison)$"];way["leisure"~"^(golf_course${trail?'':'|park'})$"];way["landuse"~"^(military|cemetery)$"];);out geom;node["barrier"~"gate"];out;`);
+    const polys=areaPolys(j,[ln,la]);try{localStorage.setItem('tsr_areaCache2',JSON.stringify({la,ln,r:R,trail,t:Date.now(),polys}))}catch(e){}
+    return polys.filter(nearStartOk)})();
+  areaJob={trail,r:R,p};try{return await p}finally{if(areaJob&&areaJob.p===p)areaJob=null}}
+// load the areas for a plan; when the service is down, fall back to an older saved list close by
+async function loadAreas(radius){const trail=st.surface==='trail';
+  try{return{polys:await avoidAreas(radius,trail),note:''}}
+  catch(e){const old=cachedAreas(Math.min(radius,1500),trail,true)||cachedAreas(800,trail,true);
+    if(old)return{polys:old,note:''};
+    return{polys:[],note:'The map data service is busy, so this plan could not check for schools, parks and estates. Tap Shuffle in a minute to try again.'}}}
+// fetch the list quietly as soon as we know where you are, so it is ready when you tap Find
+function preloadAreas(){if(!$('#areas').checked||!st.start)return;const r=st.kind==='hill'?hillRadius():areaRadius();
+  if(cachedAreas(r,st.surface==='trail'))return;avoidAreas(r,st.surface==='trail').catch(()=>{})}
+const areaRadius=()=>Math.round(Math.min(4000,Math.max(1500,(parseFloat($('#km').value)||5)*400)));
+const hillRadius=()=>Math.round(Math.min(4500,Math.max(2000,((+$('#h_w').value||1.8)+1.5)*1000)));
+// the start's own school or park is not avoided, or you could never leave it
+function areaPolys(j,me){const polys=[];
   for(const e of j.elements||[]){
     if(e.type==='way'&&e.geometry&&e.geometry.length>3){const g=e.geometry,f=g[0],l=g[g.length-1];if(f.lat!==l.lat||f.lon!==l.lon)continue;
       const step=Math.max(1,Math.ceil(g.length/40)),r=[];for(let i=0;i<g.length-1;i+=step)r.push([+g[i].lon.toFixed(6),+g[i].lat.toFixed(6)]);r.push(r[0]);
-      if(r.length>=4&&!inPoly(me,r))polys.push(r)}
+      if(r.length>=4)polys.push(r)}
     else if(e.type==='node'){if(/^(yes|permissive|public)$/.test((e.tags&&e.tags.access)||''))continue;
-      if(map.distance([e.lat,e.lon],st.start)<250)continue;polys.push(circle(e.lat,e.lon,12))}}
-  LS.set('areaCache',{k,t:Date.now(),polys});return polys}
+      polys.push(circle(e.lat,e.lon,12))}}
+  return polys}
+// drop the area you are standing in, and gates within 250 m of the start (your own estate's gate)
+function nearStartOk(r){const me=[st.start[1],st.start[0]];if(inPoly(me,r))return false;
+  if(r.length===13){let a=0,b=0;for(let i=0;i<12;i++){a+=r[i][1];b+=r[i][0]}if(map.distance([a/12,b/12],st.start)<250)return false}return true}
 function drawAreas(polys){areaLayer.clearLayers();polys.forEach(r=>L.polygon(r.map(c=>[c[1],c[0]]),{color:'#8a63d2',weight:1,fillOpacity:.12,interactive:false}).addTo(areaLayer))}
 // ---------- how much of a route runs along a blocked road ----------
 function alongBlocked(coords){const roads=st.blocks.filter(b=>b.type==='road');if(!roads.length)return 0;
@@ -434,11 +503,15 @@ function alongBlocked(coords){const roads=st.blocks.filter(b=>b.type==='road');i
   let m=0,run=0;for(let i=0;i<d.length;i++){const at=run;run+=d[i];if(at<250||run>tot-250)continue;if(nr[i]&&nr[i+1])m+=d[i]}return Math.round(m)}
 function locate(quiet){if(!navigator.geolocation){if(!quiet)toast('Location not available on this browser');return}
   $('#b_loc').disabled=true;$('#b_loc').textContent='Finding you…';
-  navigator.geolocation.getCurrentPosition(p=>{setStart([p.coords.latitude,p.coords.longitude],true);$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location'},
-    e=>{$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';if(!quiet)toast(e.code===1?'Location blocked. Allow it in Settings → Safari → Location, or tap the map.':'Could not get your location. Tap the map instead.')},
-    {enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+  navigator.geolocation.getCurrentPosition(p=>{setStart([p.coords.latitude,p.coords.longitude],true);st.gps=true;$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';
+      $('#startTxt').textContent=`📍 Starting and finishing exactly where you are (accurate to about ${Math.max(3,Math.round(p.coords.accuracy))} m). Tap the map or drag the pin to change it.`;preloadAreas()},
+    e=>{$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';
+      if(st.start)$('#startTxt').textContent='Could not get your location, so the pin is where you last started. Tap 📍 to try again, or tap the map.';
+      if(!quiet)toast(e.code===1?'Location blocked. Allow it in Settings → Safari → Location, or tap the map.':'Could not get your location. Tap the map instead.')},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:5000})}
 $('#b_loc').onclick=()=>locate(false);
-if(P.get('km')||!st.start)locate(true);
+// always start from where you actually are, not where the pin was last time
+locate(true);
 
 /* ---------- settings ---------- */
 const dlg=$('#dlg');
@@ -454,14 +527,46 @@ async function orsRound(seed,len){
   const prof=st.surface==='trail'?'foot-hiking':'foot-walking';
   const body={coordinates:[[st.start[1],st.start[0]]],elevation:true,instructions:false,extra_info:['surface','waytype'],
     options:{round_trip:{length:Math.round(len),points:5,seed}}};
-  const av=st.blocks.filter(b=>b.type==='spot').map(b=>[ring(b)]).concat((st.areaPolys||[]).map(r=>[r]));
-  if(av.length)body.options.avoid_polygons={type:'MultiPolygon',coordinates:av};
+  const av=avoidBody();if(av)body.options.avoid_polygons=av;
   const w=weightings();if(w)body.options.profile_params={weightings:w};
   const j=await orsPost(prof,body);
   const f=j.features&&j.features[0];if(!f)throw new Error('No route found from here');
-  const pr=f.properties||{},ex=pr.extras||{};
-  return{seed,coords:f.geometry.coordinates,dist:(pr.summary&&pr.summary.distance)||0,asc:Math.round(pr.ascent||0),desc:Math.round(pr.descent||0),
+  const pr=f.properties||{},ex=pr.extras||{};const c=withPin(f.geometry.coordinates),s=routeStats(c);
+  return{seed,coords:c,dist:s.dist,asc:Math.round(pr.ascent||s.asc||0),desc:Math.round(pr.descent||0),
     unpaved:share(ex.surface,{2:1,8:1,9:1,10:1,11:1,12:1,13:1,15:1,16:1,17:1,18:1}),main:share(ex.waytype,{1:1,2:.5})}}
+function avoidBody(){const av=st.blocks.filter(b=>b.type==='spot').map(b=>[ring(b)]).concat((st.areaPolys||[]).map(r=>[r]));
+  return av.length?{type:'MultiPolygon',coordinates:av}:null}
+// the route service starts on the nearest street; add your exact pin so the GPX starts and ends at your door
+function withPin(c){if(!st.start||!c.length)return c;const S=[st.start[1],st.start[0]],o=c.slice();
+  if(dist2(S,o[0])>3)o.unshift([S[0],S[1],o[0][2]]);const l=o[o.length-1];if(dist2(S,l)>3)o.push([S[0],S[1],l[2]]);return o}
+const dist2=(a,b)=>map.distance([a[1],a[0]],[b[1],b[0]]);
+// one point-to-point route with your avoid list and road settings; returns every option the service gives
+async function orsDir(pts,extra){const prof=st.surface==='trail'?'foot-hiking':'foot-walking';
+  for(let i=0;i<3;i++){const body=Object.assign({coordinates:pts.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]),elevation:true,instructions:false},extra||{});
+    const o={},av=avoidBody(),w=weightings();if(av)o.avoid_polygons=av;if(w)o.profile_params={weightings:w};if(Object.keys(o).length)body.options=o;
+    try{return await orsPost(prof,body)}
+    catch(e){if(e.status===400&&w&&/weight|profile_param|green|quiet/i.test(e.message)){st.wmode=st.wmode==='int'?'obj':'none';LS.set('wmode',st.wmode);continue}throw e}}}
+async function leg(a,b,via,alts){let j;
+  if(alts){try{j=await orsDir([a,...(via||[]),b],{alternative_routes:{target_count:3,share_factor:0.6,weight_factor:1.8}})}catch(e){if(e.status===429||e.status===401||e.status===403)throw e}}
+  if(!j)j=await orsDir([a,...(via||[]),b]);
+  return(j.features||[]).map(f=>{const c=despur(f.geometry.coordinates),s=routeStats(c);return{coords:c,dist:s.dist,asc:s.asc}})}
+/* A leg from a to b that is about T metres long. When the direct way is too short, it goes via a point to one side
+   to add distance. flat=true picks the option with the least climbing (for the cool-down home). */
+async function fitLeg(a,b,T,flat){let opts=await leg(a,b,[],flat);if(!opts.length)throw new Error('No route found');
+  const short=o=>o.dist<T-200;
+  if(T>0&&opts.every(short)){const s=Math.max(60,dist2(a,b)),k=Math.max(1.15,Math.min(1.8,opts[0].dist/s));
+    const [mLat,mLng]=mPer(a[1]),ax=a[0]*mLng,ay=a[1]*mLat,bx=b[0]*mLng,by=b[1]*mLat;let ux=-(by-ay),uy=bx-ax,n=Math.hypot(ux,uy);
+    if(n<1){ux=1;uy=0;n=1}ux/=n;uy/=n;const mx=(ax+bx)/2,my=(ay+by)/2;
+    const x=Math.sqrt(Math.max(0,(T/(2*k))**2-(s/2)**2));
+    const tries=await Promise.allSettled([1,-1].map(side=>leg(a,b,[[(mx+ux*x*side)/mLng,(my+uy*x*side)/mLat]])));
+    tries.forEach(t=>{if(t.status==='fulfilled')opts.push(...t.value)})}
+  const cost=o=>(o.dist<T?(T-o.dist)*2:(o.dist-T)*0.5)+(flat?o.asc*25:0);
+  return opts.sort((p,q)=>cost(p)-cost(q))[0]}
+// run tasks a few at a time so the free key's per-minute limit isn't hit all at once
+async function pool(items,n,fn){const out=new Array(items.length);let k=0,err=null;
+  await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(k<items.length&&!err){const i=k++;
+    try{out[i]=await fn(items[i],i)}catch(e){out[i]=null;if(e.status===429||e.status===401||e.status===403)err=e}}}));
+  if(err&&!out.some(Boolean))throw err;return out}
 async function orsPost(prof,body){
   const opts={method:'POST',headers:{'Authorization':st.key,'Content-Type':'application/json','Accept':'application/geo+json, application/json'},body:JSON.stringify(body)};
   let r;
@@ -481,7 +586,7 @@ async function orsSafe(seed,len){
 // the service treats length as a rough target, so re-ask up to twice with a scaled length
 async function getRoute(seed,target){
   let len=target,last=await orsSafe(seed,len),best=last;
-  for(let i=0;i<1;i++){const ratio=best.dist/target;if(!best.dist||(ratio>0.94&&ratio<1.06))break;
+  for(let i=0;i<2;i++){const ratio=best.dist/target;if(!best.dist||(ratio>0.96&&ratio<1.04))break;
     len=len*target/last.dist;try{last=await orsSafe(seed,len);if(Math.abs(last.dist-target)<Math.abs(best.dist-target))best=last}catch(e){break}}
   return best}
 
@@ -490,6 +595,58 @@ const cell=(lat,lng)=>Math.round(lat/0.0003)+':'+Math.round(lng/0.00036);
 function cellsOf(coords){const s=new Set();for(const c of coords)s.add(cell(c[1],c[0]));return s}
 function overlap(coords,set){if(!coords.length)return 0;let n=0;for(const c of coords){const a=Math.round(c[1]/0.0003),b=Math.round(c[0]/0.00036);
   let hit=false;for(let i=-1;i<=1&&!hit;i++)for(let j=-1;j<=1&&!hit;j++)if(set.has((a+i)+':'+(b+j)))hit=true;if(hit)n++}return n/coords.length}
+
+/* ---------- hill reps: find hills, then build warm-up → hill → flattest way home ---------- */
+// look along the streets heading out in every direction for a steady climb at least as long as your longest rep
+function findHills(c,Lmin,out){if(!c||c.length<3||c.some(p=>p[2]==null))return;const n=c.length,cum=[0],pos=[0],neg=[0];
+  for(let i=1;i<n;i++){cum.push(cum[i-1]+dist2(c[i-1],c[i]));const d=c[i][2]-c[i-1][2];pos.push(pos[i-1]+Math.max(0,d));neg.push(neg[i-1]+Math.max(0,-d))}
+  for(let i=0;i<n-1;i++){let best=null;
+    for(let j=i+1;j<n;j++){const len=cum[j]-cum[i];if(len<Lmin)continue;if(len>Lmin*2.5)break;
+      const up=c[j][2]-c[i][2];
+      for(const dir of [1,-1]){const rise=up*dir,back=dir>0?neg[j]-neg[i]:pos[j]-pos[i];
+        if(rise<6||rise/len<0.03||back>0.3*rise)continue;const g=rise/len;
+        const q=g<=0.08?g/0.08:Math.max(0.4,1-(g-0.08)/0.08);
+        if(!best||q>best.q)best={q,g,len,rise,hill:dir>0?c.slice(i,j+1):c.slice(i,j+1).reverse(),dTo:dir>0?cum[i]:cum[j]}}}
+    if(best)out.push(best)}}
+function nearBlockedFrac(coords){const roads=st.blocks.filter(b=>b.type==='road');if(!roads.length)return 0;
+  const segs=[];roads.forEach(b=>[b.line,b.line2].filter(Boolean).forEach(l=>{for(let i=0;i<l.length-1;i++)segs.push([[l[i][1],l[i][0]],[l[i+1][1],l[i+1][0]]])}));
+  const [mLat,mLng]=mPer(st.start[0]),P=p=>[p[0]*mLng,p[1]*mLat];
+  let hit=0;for(const c of coords){const p=P(c);if(segs.some(([a,b])=>{const A=P(a),B=P(b),dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;let t=L2?((p[0]-A[0])*dx+(p[1]-A[1])*dy)/L2:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-A[0]-t*dx,p[1]-A[1]-t*dy)<20}))hit++}
+  return hit/coords.length}
+async function scanHills(W,Lmin,rot){const R=(W+1000)/1.3,[la,ln]=st.start,[mLat,mLng]=mPer(la),N=10,pts=[];
+  for(let i=0;i<N;i++){const a=2*Math.PI*(i+rot)/N,r=R*(rot?1.2:1);pts.push([ln+r*Math.sin(a)/mLng,la+r*Math.cos(a)/mLat])}
+  const res=await pool(pts,3,p=>orsDir([[ln,la],p]));const found=[];
+  res.forEach(j=>{const f=j&&j.features&&j.features[0];if(f)findHills(f.geometry.coordinates,Lmin,found)});
+  // score: how close the hill is to the end of the warm-up, how good the gradient is, and staying off blocked roads
+  found.forEach(h=>{h.cost=Math.abs(h.dTo-W)/W+(h.dTo<0.7*W?0.4:0)+(h.dTo>W+1500?1:0)-h.q*0.8+nearBlockedFrac(h.hill)*3});
+  found.sort((a,b)=>a.cost-b.cost);
+  const keep=[];for(const h of found){const b0=h.hill[0],t0=h.hill[h.hill.length-1];
+    if(keep.some(k=>dist2(k.hill[0],b0)<200||dist2(k.hill[k.hill.length-1],t0)<200||dist2(k.hill[0],t0)<120))continue;keep.push(h)}
+  return keep}
+async function buildHill(h,W,C,reps){const S=[st.start[1],st.start[0]],B=h.hill[0];
+  const [warm,cool]=await Promise.all([fitLeg(S,B,W,false),fitLeg(B,S,C,true)]);
+  const up=h.hill,down=up.slice().reverse(),rd=repsDist(reps);
+  const coords=withPin(warm.coords.concat(up.slice(1),down.slice(1),cool.coords));
+  // where the set warm-up distance ends, if the hill is further than that
+  let wuEnd=null;if(warm.dist>W+100){let d=0;for(let i=1;i<warm.coords.length;i++){d+=dist2(warm.coords[i-1],warm.coords[i]);if(d>=W){wuEnd=warm.coords[i];break}}}
+  const s=routeStats(coords);
+  return{seed:0,kind:'hill',coords,dist:warm.dist+rd+cool.dist,line:s.dist,asc:warm.asc+cool.asc+Math.round(h.rise),
+    warm:{dist:warm.dist,asc:warm.asc},cool:{dist:cool.dist,asc:cool.asc},hill:{coords:up,len:h.len,rise:h.rise,g:h.g},reps:rd,wuEnd,main:0,unpaved:0}}
+async function findHillRoutes(b){const W=(+$('#h_w').value||1.8)*1000,C=(+$('#h_c').value||1.8)*1000,reps=parseReps($('#h_r').value);
+  if(!reps.length){toast('Type the reps like 6x60, 5x30');return null}
+  const Lmin=Math.max(120,Math.max(...reps.map(r=>r.sec))*UP_SPEED*0.9);
+  const key=[st.start.join(),W,Lmin,st.surface,st.quiet,st.green,JSON.stringify(st.blocks).length,(st.areaPolys||[]).length].join('|');
+  if(!st.hc||st.hc.key!==key)st.hc={key,list:[],shown:new Set(),scans:0};
+  const hc=st.hc;
+  while(hc.list.filter((_,i)=>!hc.shown.has(i)).length<3&&hc.scans<2){b.textContent=hc.scans?'Looking further out for hills…':'Looking for hills around you…';
+    const more=await scanHills(W,Lmin,hc.scans?0.5:0);hc.scans++;
+    more.forEach(h=>{if(!hc.list.some(k=>dist2(k.hill[0],h.hill[0])<200))hc.list.push(h)})}
+  if(!hc.list.length)throw new Error('No steady hill found within reach of your warm-up. Try a longer warm-up, or turn off "Avoid main roads".');
+  let pick=hc.list.map((h,i)=>i).filter(i=>!hc.shown.has(i)).slice(0,3);
+  if(!pick.length){hc.shown.clear();pick=hc.list.map((h,i)=>i).slice(0,3);toast('Those are all the hills close by, so starting the list again')}
+  pick.forEach(i=>hc.shown.add(i));b.textContent='Planning the run to the hill and back…';
+  const built=await pool(pick,2,i=>buildHill(hc.list[i],W,C,reps));
+  return built.filter(Boolean)}
 
 /* ---------- generate ---------- */
 $('#b_go').onclick=async()=>{
@@ -501,26 +658,31 @@ $('#b_go').onclick=async()=>{
   const b=$('#b_go');b.disabled=true;b.textContent='Finding routes…';
   st.areaPolys=[];areaLayer.clearLayers();let note='';
   if($('#areas').checked){b.textContent='Checking schools, parks & estates…';
-    try{st.areaPolys=await avoidAreas(Math.round(Math.min(4000,Math.max(1500,target*0.4))),st.surface==='trail');drawAreas(st.areaPolys)}
-    catch(e){note='Could not load schools, parks and estates to avoid, so this plan may go through some.'}}
+    const a=await loadAreas(st.kind==='hill'?hillRadius():areaRadius());st.areaPolys=a.polys;note=a.note;drawAreas(st.areaPolys)}
+  if(st.kind==='hill'){let rs=null,err=null;
+    try{rs=await findHillRoutes(b)}catch(e){err=e}
+    b.disabled=false;b.textContent='Shuffle: 3 new hill routes';
+    if(!rs){if(err)$('#err').innerHTML=`<div class="err">${esc(friendlyErr(err))}</div>`;return}
+    if(!rs.length){$('#err').innerHTML='<div class="err">Found hills, but could not plan a way there and back. Tap Shuffle to try others.</div>';return}
+    const hist=LS.get('hist',[]).slice(0,3),sets=hist.map(h=>cellsOf(h.coords||[]));
+    rs.forEach(r=>{r.sim=sets.length?Math.max(...sets.map(s=>overlap(r.coords,s))):0;r.along=alongBlocked(r.coords)});
+    st.routes=rs;st.sel=0;draw();if(note)$('#err').innerHTML=`<div class="err">${esc(note)}</div>`;
+    map.fitBounds(L.latLngBounds(st.routes.flatMap(r=>r.coords.map(c=>[c[1],c[0]]))),{padding:[24,24]});return}
   b.textContent='Finding routes…';
   const used=new Set(LS.get('seeds',[]));const tried=new Set();
   const seedsN=n=>{const o=[];while(o.length<n){const s=Math.floor(Math.random()*90000)+1;if(!used.has(s)&&!tried.has(s)){tried.add(s);o.push(s)}}return o};
-  let res=await Promise.allSettled(seedsN(6).map(s=>getRoute(s,target)));
+  let res=await Promise.allSettled(seedsN(5).map(s=>getRoute(s,target)));
   let ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value);
   if(!ok.length&&st.areaPolys.length){// the avoided areas may box the start in: try once without them
     st.areaPolys=[];areaLayer.clearLayers();note='Avoiding schools, parks and estates left no route from here, so this plan ignores them.';
     res=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,target)));ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value)}
   ok.forEach(r=>r.along=alongBlocked(r.coords));
   if(ok.filter(r=>r.along<150).length<3&&!res.some(r=>r.status==='rejected'&&r.reason&&r.reason.status===429)){b.textContent='Looking for routes off your blocked roads…';
-    const more=await Promise.allSettled(seedsN(6).map(s=>getRoute(s,target)));more.forEach(r=>{if(r.status==='fulfilled'){r.value.along=alongBlocked(r.value.coords);ok.push(r.value)}})}
+    const more=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,target)));more.forEach(r=>{if(r.status==='fulfilled'){r.value.along=alongBlocked(r.value.coords);ok.push(r.value)}})}
   b.disabled=false;b.textContent='Shuffle: 3 new routes';
-  if(!ok.length){const e=res[0].reason||{};let m=e.message||'Something went wrong';
-    if(e.status===401||e.status===403)m='Your OpenRouteService key was rejected. Check it in ⚙︎ Settings.';
-    else if(/routable point|radius/i.test(m))m='No path found from the start point. Move the pin onto a street, or make sure it isn\'t inside a blocked area.';
-    else if(e.status===429)m='Daily or per-minute limit reached on your free key. Try again in a minute.';
-    else if(/fetch|network|load failed/i.test(m))m='The route service did not answer. Check your signal. If your signal is fine, your key may be wrong: check it in ⚙︎ Settings (no spaces before or after).';
-    $('#err').innerHTML=`<div class="err">${esc(m)}</div>`;return}
+  if(!ok.length){$('#err').innerHTML=`<div class="err">${esc(friendlyErr(res[0].reason||{}))}</div>`;return}
+  // only show loops close to your distance when there are enough of them
+  {const near=ok.filter(r=>Math.abs(r.dist-target)<=target*0.08);if(near.length>=2)ok=near}
   const hist=LS.get('hist',[]).slice(0,3);const sets=hist.map(h=>cellsOf(h.coords||[]));
   ok.forEach(r=>{r.sim=sets.length?Math.max(...sets.map(s=>overlap(r.coords,s))):0});
   // drop near-duplicates of each other
@@ -539,21 +701,36 @@ $('#b_go').onclick=async()=>{
   map.fitBounds(L.latLngBounds(st.routes.flatMap(r=>r.coords.map(c=>[c[1],c[0]]))),{padding:[24,24]});
 };
 
+function friendlyErr(e){let m=(e&&e.message)||'Something went wrong';
+  if(e.status===401||e.status===403)m='Your OpenRouteService key was rejected. Check it in ⚙︎ Settings.';
+  else if(/routable point|radius/i.test(m))m='No path found from the start point. Move the pin onto a street, or make sure it isn\'t inside a blocked area.';
+  else if(e.status===429)m='Daily or per-minute limit reached on your free key. Try again in a minute.';
+  else if(/fetch|network|load failed/i.test(m))m='The route service did not answer. Check your signal. If your signal is fine, your key may be wrong: check it in ⚙︎ Settings (no spaces before or after).';
+  return m}
 /* ---------- draw options ---------- */
 function elevSvg(coords,color){const e=coords.map(c=>c[2]).filter(v=>v!=null);if(e.length<2)return'';
   const mn=Math.min(...e),mx=Math.max(...e),rg=Math.max(10,mx-mn),W=300,H=60,step=Math.max(1,Math.floor(e.length/150));
   const pts=[];for(let i=0;i<e.length;i+=step)pts.push([(i/(e.length-1))*W,H-4-((e[i]-mn)/rg)*(H-10)]);
   const d='M'+pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L');
   return `<svg class="el" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation from ${Math.round(mn)} to ${Math.round(mx)} metres"><path d="${d} L${W},${H} L0,${H} Z" fill="${color}" opacity=".18"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2"/></svg><div class="k">${Math.round(mn)}–${Math.round(mx)} m above sea level</div>`}
+const hillLayer=L.layerGroup().addTo(map);
+const dot=(c,fill,label)=>L.circleMarker([c[1],c[0]],{radius:8,color:'#fff',weight:2,fillColor:fill,fillOpacity:1}).bindTooltip(label,{permanent:true,direction:'top',offset:[0,-8]}).addTo(hillLayer);
 function draw(){
-  lines.forEach(l=>map.removeLayer(l));lines=[];
+  lines.forEach(l=>map.removeLayer(l));lines=[];hillLayer.clearLayers();
   st.routes.forEach((r,i)=>{const sel=i===st.sel;const l=L.polyline(r.coords.map(c=>[c[1],c[0]]),{color:COLORS[i],weight:sel?6:3,opacity:sel?.95:.45}).addTo(map);
     l.on('click',()=>{st.sel=i;draw()});lines.push(l)});
   if(lines[st.sel])lines[st.sel].bringToFront();
-  $('#opts').innerHTML=st.routes.map((r,i)=>{const sel=i===st.sel;
+  const rs=st.routes[st.sel];
+  if(rs&&rs.hill){L.polyline(rs.hill.coords.map(c=>[c[1],c[0]]),{color:'#ffd23f',weight:11,opacity:.95,lineCap:'round'}).addTo(hillLayer);
+    dot(rs.hill.coords[0],'#19b37a','Hill start');dot(rs.hill.coords[rs.hill.coords.length-1],'#ffd23f','Top');
+    if(rs.wuEnd)dot(rs.wuEnd,'#8a63d2',`${$('#h_w').value} km`)}
+  $('#opts').innerHTML=st.routes.map((r,i)=>{const sel=i===st.sel;const h=r.hill;
+    const tags=h?`<span class="tag" style="margin-left:0">Warm-up ${(r.warm.dist/1000).toFixed(1)} km</span><span class="tag">⛰ Hill ${Math.round(h.len)} m · ${(h.g*100).toFixed(0)}% · ↑ ${Math.round(h.rise)} m</span><span class="tag">Home ${(r.cool.dist/1000).toFixed(1)} km · ↑ ${r.cool.asc} m</span>`
+      :(r.custom?'':`<span class="tag${(r.main||0)>0.15?' warn':''}">Main roads ${Math.round((r.main||0)*100)}%</span><span class="tag${st.surface==='paved'&&r.unpaved>0.05?' warn':''}">Unpaved ${Math.round((r.unpaved||0)*100)}%</span>`);
     return `<div><button type="button" class="opt" style="--c:${COLORS[i]}" data-i="${i}" aria-pressed="${sel}">
-      <b>${r.custom?esc(r.name||'Your route'):LETTERS[i]} · ${(r.dist/1000).toFixed(2)} km</b>${r.prev?'<span class="tag">edited</span>':''}<span class="tag">↑ ${r.asc} m</span>${r.sim>0.6?'<span class="tag warn">Similar to a recent run</span>':''}
-      <div style="margin-top:4px">${(()=>{const t=parseFloat($('#km').value)*1000,d=r.dist-t;return Math.abs(d)>t*0.06?`<span class="tag warn" style="margin-left:0">${d>0?'+':''}${(d/1000).toFixed(1)} km vs plan</span>`:''})()}${r.custom?'':`<span class="tag${(r.main||0)>0.15?' warn':''}">Main roads ${Math.round((r.main||0)*100)}%</span><span class="tag${st.surface==='paved'&&r.unpaved>0.05?' warn':''}">Unpaved ${Math.round((r.unpaved||0)*100)}%</span>`}${r.along>=150?`<span class="tag warn">${r.along} m on a blocked road</span>`:''}</div>
+      <b>${r.custom?esc(r.name||'Your route'):LETTERS[i]} · ${h?'≈ ':''}${(r.dist/1000).toFixed(2)} km</b>${r.prev?'<span class="tag">edited</span>':''}${h?'':`<span class="tag">↑ ${r.asc} m</span>`}${r.sim>0.6?'<span class="tag warn">Similar to a recent run</span>':''}
+      <div style="margin-top:4px">${(()=>{const t=parseFloat($('#km').value)*1000,d=r.dist-t;return Math.abs(d)>t*(h?0.1:0.06)?`<span class="tag warn" style="margin-left:0">${d>0?'+':''}${(d/1000).toFixed(1)} km vs plan</span>`:''})()}${tags}${r.along>=150?`<span class="tag warn">${r.along} m on a blocked road</span>`:''}</div>
+      ${sel&&h?`<div class="k" style="margin-top:6px">${r.wuEnd?`Your ${$('#h_w').value} km warm-up ends at the purple dot; keep jogging to the green dot (the hill start).`:'Warm-up ends at the green dot, at the bottom of the hill.'} Reps go up the yellow stretch. Total includes ≈ ${(r.reps/1000).toFixed(1)} km of reps.</div>`:''}
       ${sel?elevSvg(r.coords,COLORS[i]):'<div class="k">Tap to select</div>'}</button>
       ${sel?`<div class="acts"><button type="button" class="pri full" data-a="send">Send to watch (GPX)</button>
         <button type="button" data-a="edit">✂️ Change a section</button>${r.prev?'<button type="button" data-a="undoedit">↶ Undo change</button>':''}
@@ -569,9 +746,11 @@ $('#opts').onclick=e=>{const o=e.target.closest('[data-i]');if(o){st.sel=+o.data
 
 /* ---------- GPX ---------- */
 const today=()=>new Date().toLocaleDateString('en-ZA',{day:'numeric',month:'short'});
-const rName=r=>`${pName?pName+' ':''}${(r.dist/1000).toFixed(1)} km loop ${today()}`.replace(/\s+/g,' ').trim();
-function gpx(r,name){const pts=r.coords.map(c=>`<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}">${c[2]!=null?`<ele>${(+c[2]).toFixed(1)}</ele>`:''}</trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Team Sutton Routes" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${esc(name)}</name></metadata>\n<trk><name>${esc(name)}</name><type>running</type><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`}
+const rName=r=>`${pName?pName+' ':''}${(r.dist/1000).toFixed(1)} km ${r.hill?'hills':'loop'} ${today()}`.replace(/\s+/g,' ').trim();
+function gpx(r,name){const w=r.hill?[[r.hill.coords[0],'Hill start'],[r.hill.coords[r.hill.coords.length-1],'Hill top']].concat(r.wuEnd?[[r.wuEnd,'Warm-up done']]:[])
+    .map(([c,n])=>`<wpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}"><name>${n}</name></wpt>\n`).join(''):'';
+  const pts=r.coords.map(c=>`<trkpt lat="${c[1].toFixed(6)}" lon="${c[0].toFixed(6)}">${c[2]!=null?`<ele>${(+c[2]).toFixed(1)}</ele>`:''}</trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Team Sutton Routes" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${esc(name)}</name></metadata>\n${w}<trk><name>${esc(name)}</name><type>running</type><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`}
 async function sendGpx(r,share){const name=rName(r);const fn=name.replace(/[^\w\- ]+/g,'').replace(/\s+/g,'-')+'.gpx';
   const blob=new Blob([gpx(r,name)],{type:'application/gpx+xml'});
   if(share){try{const f=new File([blob],fn,{type:'application/gpx+xml'});
