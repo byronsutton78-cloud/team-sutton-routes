@@ -170,7 +170,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 16:30</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 17:00</p>
 </main>
 </div>
 
@@ -219,7 +219,7 @@ const pType=(P.get('type')||'').toLowerCase(),pName=P.get('name')||'';
 if(/hill/i.test(pType+' '+pName))st.hills='hilly';else if(/flat|easy|recovery/.test(pType))st.hills='flat';
 if(/trail/.test(pType))st.surface='trail';
 // hill rep sessions get the hill workout planner, everything else a loop
-st.kind=/\bhills?\s*(reps?|repeats?|sprints?|intervals?)\b|drop ?set ?hill/i.test(pType+' '+pName)?'hill':(P.get('km')||pName?'loop':LS.get('kind','loop'));
+st.kind=/^(hill|loop)$/.test(P.get('kind')||'')?P.get('kind'):/\bhills?\s*(reps?|repeats?|sprints?|intervals?)\b|drop ?set ?hill/i.test(pType+' '+pName)?'hill':(P.get('km')||pName?'loop':LS.get('kind','loop'));
 $('#km').value=parseFloat(P.get('km'))||LS.get('km',5);
 $('#h_w').value=parseFloat(P.get('wu'))||LS.get('h_w',1.8);
 $('#h_c').value=parseFloat(P.get('cd'))||LS.get('h_c',1.8);
@@ -251,7 +251,9 @@ function secSum(){const s=parseSecs($('#secs').value);if(!s.length){$('#secSum')
   $('#secSum').textContent=`${s.length} sections, ${+tot.toFixed(2)} km.`+(Math.abs(tot-km)>0.05?` That's not the ${km} km in Distance: tap here to match.`:' The map marks where each pace starts.');
   $('#secSum').dataset.tot=Math.abs(tot-km)>0.05?tot:''}
 $('#secSum').onclick=()=>{const t=$('#secSum').dataset.tot;if(t){$('#km').value=+(+t).toFixed(2);secSum()}};
-$('#secs').value=P.get('secs')||LS.get(secKey,'');
+// steps sent by Team Sutton win; otherwise read "2km at a conversational pace, 1.5km at 6:00/km…" from the plan text
+function secsFromText(t){const o=[];String(t||'').replace(/(\d+(?:[.,]\d+)?)\s*km\s+(?:at\s+(?:an?\s+)?)?(conversational|easy|recovery|\d:\d\d)/gi,(_,k,p)=>{o.push(k.replace(',','.')+' '+(/\d/.test(p)?'@'+p:'easy'));return''});return o.length>=2?o.join(', '):''}
+$('#secs').value=P.get('secs')||LS.get(secKey,'')||secsFromText(pType);
 $('#secs').addEventListener('input',e=>{LS.set(secKey,e.target.value);secSum();if(st.routes.length&&typeof draw==='function')draw()});
 $('#km').addEventListener('input',secSum);secSum();
 // where each pace change falls along a route (counting the walk from your door)
