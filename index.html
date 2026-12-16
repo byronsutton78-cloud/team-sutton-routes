@@ -118,6 +118,7 @@ a{color:#7fb2ff}
     <button type="button" id="b_loc" style="flex:1">📍 Use my location</button>
   </div>
   <div class="k" id="startTxt" style="margin-top:6px">Finding you… You can also tap the map to set the start.</div>
+  <div class="row" style="margin-top:6px"><button type="button" id="b_home" hidden style="flex:1">📌 Always start here when I'm at home</button><button type="button" id="b_nohome" hidden style="flex:1">✕ Forget my usual start</button></div>
 
   <label class="t">Surface</label>
   <div class="seg" id="surface">
@@ -164,7 +165,7 @@ a{color:#7fb2ff}
   <div class="k" style="margin-bottom:4px">Routes you've marked as run. New options that overlap your last runs get a "Similar" tag, so Riley doesn't get a repeat.</div>
   <div id="hist"></div>
 
-  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 15:00</p>
+  <p class="k" style="margin-top:22px">Map © OpenStreetMap contributors · Routes © openrouteservice.org · version 16 Dec 15:45</p>
 </main>
 </div>
 
@@ -210,10 +211,10 @@ const st={
   routes:[],sel:0
 };
 const pType=(P.get('type')||'').toLowerCase(),pName=P.get('name')||'';
-if(/hill/.test(pType))st.hills='hilly';else if(/flat|easy|recovery/.test(pType))st.hills='flat';
+if(/hill/i.test(pType+' '+pName))st.hills='hilly';else if(/flat|easy|recovery/.test(pType))st.hills='flat';
 if(/trail/.test(pType))st.surface='trail';
 // hill rep sessions get the hill workout planner, everything else a loop
-st.kind=/hill.*rep|rep.*hill|hill ?sprint|drop ?set ?hill/i.test(pType+' '+pName)?'hill':(P.get('km')||pName?'loop':LS.get('kind','loop'));
+st.kind=/\bhills?\s*(reps?|repeats?|sprints?|intervals?)\b|drop ?set ?hill/i.test(pType+' '+pName)?'hill':(P.get('km')||pName?'loop':LS.get('kind','loop'));
 $('#km').value=parseFloat(P.get('km'))||LS.get('km',5);
 $('#h_w').value=parseFloat(P.get('wu'))||LS.get('h_w',1.8);
 $('#h_c').value=parseFloat(P.get('cd'))||LS.get('h_c',1.8);
@@ -254,7 +255,7 @@ let pin=null,lines=[];
 function setStart(ll,fly){st.start=[+ll[0].toFixed(6),+ll[1].toFixed(6)];LS.set('start',st.start);
   if(!pin){pin=L.marker(st.start,{draggable:true,title:'Start'}).addTo(map);pin.on('dragend',()=>{const p=pin.getLatLng();setStart([p.lat,p.lng])})}
   else pin.setLatLng(st.start);
-  $('#startTxt').textContent=`Start and finish set at the pin. Tap 📍 to go back to where you are.`;
+  st.door=0;$('#startTxt').textContent=`Start and finish set at the pin. Tap 📍 to go back to where you are.`;if(typeof homeBtns==='function')homeBtns();
   if(fly)map.setView(st.start,15)}
 if(st.start)setStart(st.start);
 let mode='start',draft={pts:[],segs:[],dist:[],asc:[]};const blkLayer=L.layerGroup().addTo(map),draftLayer=L.layerGroup().addTo(map),areaLayer=L.layerGroup().addTo(map);
@@ -503,13 +504,24 @@ function alongBlocked(coords){const roads=st.blocks.filter(b=>b.type==='road');i
   let m=0,run=0;for(let i=0;i<d.length;i++){const at=run;run+=d[i];if(at<250||run>tot-250)continue;if(nr[i]&&nr[i+1])m+=d[i]}return Math.round(m)}
 function locate(quiet){if(!navigator.geolocation){if(!quiet)toast('Location not available on this browser');return}
   $('#b_loc').disabled=true;$('#b_loc').textContent='Finding you…';
-  navigator.geolocation.getCurrentPosition(p=>{setStart([p.coords.latitude,p.coords.longitude],true);st.gps=true;$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';
-      $('#startTxt').textContent=`📍 Starting and finishing exactly where you are (accurate to about ${Math.max(3,Math.round(p.coords.accuracy))} m). Tap the map or drag the pin to change it.`;preloadAreas()},
+  navigator.geolocation.getCurrentPosition(p=>{const g=[p.coords.latitude,p.coords.longitude];st.gpsPt=g;$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';
+      const home=LS.get('home',null),near=home&&map.distance(g,home)<700;
+      if(near){setStart(home,true);st.door=Math.round(map.distance(g,home)*1.3)}
+      else{setStart(g,true);st.door=0}
+      $('#startTxt').textContent=near?`📌 Starting and finishing at your usual start. The ≈ ${(st.door/1000).toFixed(1)} km from your door to here (each way) counts toward your warm-up, cool-down and total.`
+        :`📍 Starting and finishing exactly where you are (accurate to about ${Math.max(3,Math.round(p.coords.accuracy))} m). Inside an estate? Drag the pin to the bottom of your road and tap 📌.`;
+      homeBtns();preloadAreas()},
     e=>{$('#b_loc').disabled=false;$('#b_loc').textContent='📍 Use my location';
       if(st.start)$('#startTxt').textContent='Could not get your location, so the pin is where you last started. Tap 📍 to try again, or tap the map.';
       if(!quiet)toast(e.code===1?'Location blocked. Allow it in Settings → Safari → Location, or tap the map.':'Could not get your location. Tap the map instead.')},
     {enableHighAccuracy:true,timeout:15000,maximumAge:5000})}
 $('#b_loc').onclick=()=>locate(false);
+// a saved start (e.g. outside your estate gate) used whenever you open the planner at home
+function homeBtns(){const home=LS.get('home',null),atHome=home&&st.start&&map.distance(st.start,home)<5;
+  $('#b_home').hidden=!st.start||atHome;$('#b_nohome').hidden=!home}
+$('#b_home').onclick=()=>{LS.set('home',st.start);if(st.gpsPt)st.door=Math.round(map.distance(st.gpsPt,st.start)*1.3);homeBtns();
+  $('#startTxt').textContent=`📌 Saved. Whenever you open the planner at home, routes will start and finish here${st.door?`, and the ≈ ${(st.door/1000).toFixed(1)} km from your door counts toward the distance`:''}.`;toast('Usual start saved')};
+$('#b_nohome').onclick=()=>{LS.set('home',null);homeBtns();toast('Usual start forgotten. Tap 📍 to use where you are.')};
 // always start from where you actually are, not where the pin was last time
 locate(true);
 
@@ -613,16 +625,20 @@ function nearBlockedFrac(coords){const roads=st.blocks.filter(b=>b.type==='road'
   const [mLat,mLng]=mPer(st.start[0]),P=p=>[p[0]*mLng,p[1]*mLat];
   let hit=0;for(const c of coords){const p=P(c);if(segs.some(([a,b])=>{const A=P(a),B=P(b),dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;let t=L2?((p[0]-A[0])*dx+(p[1]-A[1])*dy)/L2:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-A[0]-t*dx,p[1]-A[1]-t*dy)<20}))hit++}
   return hit/coords.length}
-async function scanHills(W,Lmin,rot){const R=(W+1000)/1.3,[la,ln]=st.start,[mLat,mLng]=mPer(la),N=10,pts=[];
-  for(let i=0;i<N;i++){const a=2*Math.PI*(i+rot)/N,r=R*(rot?1.2:1);pts.push([ln+r*Math.sin(a)/mLng,la+r*Math.cos(a)/mLat])}
+async function scanHills(W,Lmin,rot){const R=(W+1000)/1.3*(0.85+Math.random()*0.45),[la,ln]=st.start,[mLat,mLng]=mPer(la),N=10,pts=[];
+  for(let i=0;i<N;i++){const a=2*Math.PI*(i+rot)/N,r=R*(0.9+Math.random()*0.25);pts.push([ln+r*Math.sin(a)/mLng,la+r*Math.cos(a)/mLat])}
   const res=await pool(pts,3,p=>orsDir([[ln,la],p]));const found=[];
   res.forEach(j=>{const f=j&&j.features&&j.features[0];if(f)findHills(f.geometry.coordinates,Lmin,found)});
   // score: how close the hill is to the end of the warm-up, how good the gradient is, and staying off blocked roads
-  found.forEach(h=>{h.cost=Math.abs(h.dTo-W)/W+(h.dTo<0.7*W?0.4:0)+(h.dTo>W+1500?1:0)-h.q*0.8+nearBlockedFrac(h.hill)*3});
+  found.forEach(h=>{h.cost=Math.abs(h.dTo-W)/W+(h.dTo<0.7*W?0.4:0)+(h.dTo>W+1500?1:0)-h.q*0.8+nearBlockedFrac(h.hill)*3+seenPenalty(h.hill[0])});
   found.sort((a,b)=>a.cost-b.cost);
   const keep=[];for(const h of found){const b0=h.hill[0],t0=h.hill[h.hill.length-1];
     if(keep.some(k=>dist2(k.hill[0],b0)<200||dist2(k.hill[k.hill.length-1],t0)<200||dist2(k.hill[0],t0)<120))continue;keep.push(h)}
   return keep}
+// hills you were shown in the last 2 weeks, or ran, are pushed down the list so you get new ones
+function seenPenalty(p){const now=Date.now();let pen=0;for(const x of LS.get('hillSeen',[])){if(now-x.t>14*864e5)continue;
+  if(dist2(x.p,p)<250)pen=Math.max(pen,x.run?1.5:0.7)}return pen}
+function rememberHill(p,run){const l=LS.get('hillSeen',[]).filter(x=>Date.now()-x.t<14*864e5);l.push({p:[+p[0].toFixed(5),+p[1].toFixed(5)],t:Date.now(),run:!!run});LS.set('hillSeen',l.slice(-80))}
 async function buildHill(h,W,C,reps){const S=[st.start[1],st.start[0]],B=h.hill[0];
   const [warm,cool]=await Promise.all([fitLeg(S,B,W,false),fitLeg(B,S,C,true)]);
   const up=h.hill,down=up.slice().reverse(),rd=repsDist(reps);
@@ -632,21 +648,24 @@ async function buildHill(h,W,C,reps){const S=[st.start[1],st.start[0]],B=h.hill[
   const s=routeStats(coords);
   return{seed:0,kind:'hill',coords,dist:warm.dist+rd+cool.dist,line:s.dist,asc:warm.asc+cool.asc+Math.round(h.rise),
     warm:{dist:warm.dist,asc:warm.asc},cool:{dist:cool.dist,asc:cool.asc},hill:{coords:up,len:h.len,rise:h.rise,g:h.g},reps:rd,wuEnd,main:0,unpaved:0}}
-async function findHillRoutes(b){const W=(+$('#h_w').value||1.8)*1000,C=(+$('#h_c').value||1.8)*1000,reps=parseReps($('#h_r').value);
+async function findHillRoutes(b){const dr=st.door||0,W=Math.max(300,(+$('#h_w').value||1.8)*1000-dr),C=Math.max(300,(+$('#h_c').value||1.8)*1000-dr),reps=parseReps($('#h_r').value);
   if(!reps.length){toast('Type the reps like 6x60, 5x30');return null}
   const Lmin=Math.max(120,Math.max(...reps.map(r=>r.sec))*UP_SPEED*0.9);
   const key=[st.start.join(),W,Lmin,st.surface,st.quiet,st.green,JSON.stringify(st.blocks).length,(st.areaPolys||[]).length].join('|');
   if(!st.hc||st.hc.key!==key)st.hc={key,list:[],shown:new Set(),scans:0};
   const hc=st.hc;
-  while(hc.list.filter((_,i)=>!hc.shown.has(i)).length<3&&hc.scans<2){b.textContent=hc.scans?'Looking further out for hills…':'Looking for hills around you…';
-    const more=await scanHills(W,Lmin,hc.scans?0.5:0);hc.scans++;
+  while(hc.list.filter((_,i)=>!hc.shown.has(i)).length<6&&hc.scans<3){b.textContent=hc.scans?'Looking further out for hills…':'Looking for hills around you…';
+    const more=await scanHills(W,Lmin,Math.random());hc.scans++;
     more.forEach(h=>{if(!hc.list.some(k=>dist2(k.hill[0],h.hill[0])<200))hc.list.push(h)})}
+  hc.list.sort((a,b)=>a.cost-b.cost);
   if(!hc.list.length)throw new Error('No steady hill found within reach of your warm-up. Try a longer warm-up, or turn off "Avoid main roads".');
-  let pick=hc.list.map((h,i)=>i).filter(i=>!hc.shown.has(i)).slice(0,3);
+  // pick 3 at random from the best 7 not shown yet, so each search gives a different mix
+  let pool7=hc.list.map((h,i)=>i).filter(i=>!hc.shown.has(i)).slice(0,7);for(let i=pool7.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool7[i],pool7[j]]=[pool7[j],pool7[i]]}
+  let pick=pool7.slice(0,3);
   if(!pick.length){hc.shown.clear();pick=hc.list.map((h,i)=>i).slice(0,3);toast('Those are all the hills close by, so starting the list again')}
-  pick.forEach(i=>hc.shown.add(i));b.textContent='Planning the run to the hill and back…';
+  pick.forEach(i=>{hc.shown.add(i);rememberHill(hc.list[i].hill[0])});b.textContent='Planning the run to the hill and back…';
   const built=await pool(pick,2,i=>buildHill(hc.list[i],W,C,reps));
-  return built.filter(Boolean)}
+  return built.filter(Boolean).map(r=>{if(dr){r.dist+=2*dr;r.warm.dist+=dr;r.cool.dist+=dr;r.door=2*dr}return r})}
 
 /* ---------- generate ---------- */
 $('#b_go').onclick=async()=>{
@@ -669,18 +688,20 @@ $('#b_go').onclick=async()=>{
     st.routes=rs;st.sel=0;draw();if(note)$('#err').innerHTML=`<div class="err">${esc(note)}</div>`;
     map.fitBounds(L.latLngBounds(st.routes.flatMap(r=>r.coords.map(c=>[c[1],c[0]]))),{padding:[24,24]});return}
   b.textContent='Finding routes…';
+  const door2=2*(st.door||0),fullTarget=target;
   const used=new Set(LS.get('seeds',[]));const tried=new Set();
   const seedsN=n=>{const o=[];while(o.length<n){const s=Math.floor(Math.random()*90000)+1;if(!used.has(s)&&!tried.has(s)){tried.add(s);o.push(s)}}return o};
-  let res=await Promise.allSettled(seedsN(5).map(s=>getRoute(s,target)));
+  let res=await Promise.allSettled(seedsN(5).map(s=>getRoute(s,Math.max(1000,target-door2))));
   let ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value);
   if(!ok.length&&st.areaPolys.length){// the avoided areas may box the start in: try once without them
     st.areaPolys=[];areaLayer.clearLayers();note='Avoiding schools, parks and estates left no route from here, so this plan ignores them.';
-    res=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,target)));ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value)}
+    res=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,Math.max(1000,target-door2))));ok=res.filter(r=>r.status==='fulfilled').map(r=>r.value)}
   ok.forEach(r=>r.along=alongBlocked(r.coords));
   if(ok.filter(r=>r.along<150).length<3&&!res.some(r=>r.status==='rejected'&&r.reason&&r.reason.status===429)){b.textContent='Looking for routes off your blocked roads…';
-    const more=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,target)));more.forEach(r=>{if(r.status==='fulfilled'){r.value.along=alongBlocked(r.value.coords);ok.push(r.value)}})}
+    const more=await Promise.allSettled(seedsN(4).map(s=>getRoute(s,Math.max(1000,target-door2))));more.forEach(r=>{if(r.status==='fulfilled'){r.value.along=alongBlocked(r.value.coords);ok.push(r.value)}})}
   b.disabled=false;b.textContent='Shuffle: 3 new routes';
   if(!ok.length){$('#err').innerHTML=`<div class="err">${esc(friendlyErr(res[0].reason||{}))}</div>`;return}
+  if(door2)ok.forEach(r=>{r.dist+=door2;r.door=door2});
   // only show loops close to your distance when there are enough of them
   {const near=ok.filter(r=>Math.abs(r.dist-target)<=target*0.08);if(near.length>=2)ok=near}
   const hist=LS.get('hist',[]).slice(0,3);const sets=hist.map(h=>cellsOf(h.coords||[]));
@@ -730,8 +751,8 @@ function draw(){
     return `<div><button type="button" class="opt" style="--c:${COLORS[i]}" data-i="${i}" aria-pressed="${sel}">
       <b>${r.custom?esc(r.name||'Your route'):LETTERS[i]} · ${h?'≈ ':''}${(r.dist/1000).toFixed(2)} km</b>${r.prev?'<span class="tag">edited</span>':''}${h?'':`<span class="tag">↑ ${r.asc} m</span>`}${r.sim>0.6?'<span class="tag warn">Similar to a recent run</span>':''}
       <div style="margin-top:4px">${(()=>{const t=parseFloat($('#km').value)*1000,d=r.dist-t;return Math.abs(d)>t*(h?0.1:0.06)?`<span class="tag warn" style="margin-left:0">${d>0?'+':''}${(d/1000).toFixed(1)} km vs plan</span>`:''})()}${tags}${r.along>=150?`<span class="tag warn">${r.along} m on a blocked road</span>`:''}</div>
-      ${sel&&h?`<div class="k" style="margin-top:6px">${r.wuEnd?`Your ${$('#h_w').value} km warm-up ends at the purple dot; keep jogging to the green dot (the hill start).`:'Warm-up ends at the green dot, at the bottom of the hill.'} Reps go up the yellow stretch. Total includes ≈ ${(r.reps/1000).toFixed(1)} km of reps.</div>`:''}
-      ${sel?elevSvg(r.coords,COLORS[i]):'<div class="k">Tap to select</div>'}</button>
+      ${sel&&h?`<div class="k" style="margin-top:6px">${r.wuEnd?`Your ${$('#h_w').value} km warm-up ends at the purple dot; keep jogging to the green dot (the hill start).`:'Warm-up ends at the green dot, at the bottom of the hill.'} Reps go up the yellow stretch. Total includes ≈ ${(r.reps/1000).toFixed(1)} km of reps.${r.door?` Includes ≈ ${(r.door/2000).toFixed(1)} km each way between your door and the pin.`:''}</div>`:''}
+      ${sel&&!h&&r.door?`<div class="k" style="margin-top:6px">Includes ≈ ${(r.door/2000).toFixed(1)} km each way between your door and the pin.</div>`:''}${sel?elevSvg(r.coords,COLORS[i]):'<div class="k">Tap to select</div>'}</button>
       ${sel?`<div class="acts"><button type="button" class="pri full" data-a="send">Send to watch (GPX)</button>
         <button type="button" data-a="edit">✂️ Change a section</button>${r.prev?'<button type="button" data-a="undoedit">↶ Undo change</button>':''}
         <button type="button" data-a="run">✓ Mark as run</button><button type="button" data-a="dl">Download GPX</button></div>`:''}</div>`}).join('')+
@@ -761,7 +782,7 @@ async function sendGpx(r,share){const name=rName(r);const fn=name.replace(/[^\w\
 /* ---------- history ---------- */
 function thin(coords){const step=Math.max(1,Math.floor(coords.length/600));const o=[];for(let i=0;i<coords.length;i+=step)o.push([+coords[i][0].toFixed(5),+coords[i][1].toFixed(5),coords[i][2]!=null?Math.round(coords[i][2]):null]);
   const l=coords[coords.length-1];o.push([+l[0].toFixed(5),+l[1].toFixed(5),l[2]!=null?Math.round(l[2]):null]);return o}
-function markRun(r){const h=LS.get('hist',[]);h.unshift({d:new Date().toISOString().slice(0,10),name:rName(r),dist:r.dist,asc:r.asc,coords:thin(r.coords)});
+function markRun(r){if(r.hill)rememberHill(r.hill.coords[0],true);const h=LS.get('hist',[]);h.unshift({d:new Date().toISOString().slice(0,10),name:rName(r),dist:r.dist,asc:r.asc,coords:thin(r.coords)});
   LS.set('hist',h.slice(0,20));const s=LS.get('seeds',[]);s.push(r.seed);LS.set('seeds',s.slice(-300));drawHist();toast('Saved. Future options will avoid repeating it.')}
 function drawHist(){const h=LS.get('hist',[]);
   $('#hist').innerHTML=h.length?h.map((x,i)=>`<div class="hist"><div><div>${esc(x.name)}</div><div class="k">${esc(x.d)} · ${(x.dist/1000).toFixed(1)} km · ↑ ${x.asc} m</div></div>
